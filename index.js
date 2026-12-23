@@ -1,6 +1,4 @@
 
-require("dotenv").config();
-
 const {
   Client,
   GatewayIntentBits,
@@ -14,57 +12,36 @@ const client = new Client({
 const CHANNEL_ID = "1585405120009601135";
 const TARGET = new Date("2026-12-26T21:20:00-06:00").getTime();
 
-let opened = false;
-let countdownInterval;
+let interval;
 
-async function getChannel() {
+async function updateRoom() {
   const channel = await client.channels.fetch(CHANNEL_ID);
 
   if (!channel || channel.type !== ChannelType.GuildVoice) {
-    throw new Error("No se encontró el canal de voz.");
+    throw new Error("Canal de voz no encontrado.");
   }
 
-  return channel;
-}
+  const remaining = TARGET - Date.now();
 
-async function openRoom() {
-  if (opened) return;
+  if (remaining <= 0) {
+    await channel.permissionOverwrites.edit(
+      channel.guild.roles.everyone,
+      { Connect: true }
+    );
 
-  const channel = await getChannel();
+    await channel.setName("🔊・SALA ABIERTA");
 
-  await channel.permissionOverwrites.edit(
-    channel.guild.roles.everyone,
-    { Connect: true }
-  );
-
-  await channel.setName("🔊・SALA ABIERTA");
-
-  opened = true;
-  clearInterval(countdownInterval);
-
-  console.log("¡La sala está abierta!");
-}
-
-async function updateCountdown() {
-  if (Date.now() >= TARGET) {
-    await openRoom();
+    if (interval) clearInterval(interval);
+    console.log("¡Sala abierta!");
     return;
   }
 
-  const channel = await getChannel();
+  const minutes = Math.floor(remaining / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
 
-  await channel.permissionOverwrites.edit(
-    channel.guild.roles.everyone,
-    { Connect: false }
-  );
-
-  const seconds = Math.floor((TARGET - Date.now()) / 1000);
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-
-  const name = `🔒・${days}D ${hours}H ${minutes}M ${secs}S`;
+  const name = `🔒・ABRE EN ${days}D ${hours}H ${mins}M`;
 
   if (channel.name !== name) {
     await channel.setName(name);
@@ -72,16 +49,28 @@ async function updateCountdown() {
 }
 
 client.once("ready", async () => {
-  console.log(`Conectado como ${client.user.tag}`);
+  console.log(`Bot conectado: ${client.user.tag}`);
 
   try {
-    await updateCountdown();
+    const channel = await client.channels.fetch(CHANNEL_ID);
 
-    if (!opened) {
-      countdownInterval = setInterval(() => {
-        updateCountdown().catch(console.error);
-      }, 1000);
+    if (!channel || channel.type !== ChannelType.GuildVoice) {
+      throw new Error("Canal no encontrado.");
     }
+
+    if (Date.now() < TARGET) {
+      await channel.permissionOverwrites.edit(
+        channel.guild.roles.everyone,
+        { Connect: false }
+      );
+    }
+
+    await updateRoom();
+
+    interval = setInterval(() => {
+      updateRoom().catch(console.error);
+    }, 5000);
+
   } catch (error) {
     console.error(error);
   }
